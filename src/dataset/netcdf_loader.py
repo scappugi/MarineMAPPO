@@ -211,7 +211,7 @@ class MarineNetCDFLoader:
 
         return lower, upper, float(alpha)
 
-    @lru_cache(maxsize=8)
+    @lru_cache(maxsize=256)
     def _load_frame(self, kind, frame_idx):
         """Carica un frame completo; i successivi riutilizzano la cache."""
 
@@ -360,3 +360,34 @@ class MarineNetCDFLoader:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.close()
+
+# metodo per la visualizzazione grafica dell'intera mappa della concentrazione a un dato tempo simulato
+    def get_concentration_map(self, time_seconds):
+        """
+        Restituisce l'intera mappa della concentrazione
+        interpolata al tempo simulato richiesto.
+        """
+
+        lower, upper, alpha = self._time_indices(
+            time_seconds
+        )
+
+        # Primo frame
+        frame0 = self._load_frame(
+            "concentration", lower
+        )
+
+        # Se siamo esattamente su un frame
+        if alpha == 0.0 or lower == upper:
+            return frame0.copy()
+
+        # Frame successivo
+        frame1 = self._load_frame(
+            "concentration", upper
+        )
+
+        # Interpolazione temporale
+        return (
+                (1.0 - alpha) * frame0
+                + alpha * frame1
+        ).astype(np.float32)

@@ -1,4 +1,6 @@
 # Esclude le cartelle raw e tutti i loro contenuti a qualsiasi livello.
 raw/
-scripts/test_netcdf_loader..py
-scripts/test_sensor..py
+scripts/test_netcdf_loader.py
+scripts/test_sensor.py
+scripts/test_motion.py
+scripts/test_navigation.py
