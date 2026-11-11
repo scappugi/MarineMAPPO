@@ -230,6 +230,14 @@ def create_replay_video(
                             positions[:step + 1, i, 1]
                         )
 
+                        # con questa variante visualizziamo solo gli ultimi 500 passi del robot 
+                        # start = max(0, step - 500)
+                        #
+                        # trajectories[i].set_data(
+                        #     positions[start:step + 1, i, 0],
+                        #     positions[start:step + 1, i, 1]
+                        # )
+
                     # Collisioni accumulate
                     num_collisions = int(
                         np.sum(collisions[:step])

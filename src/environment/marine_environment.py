@@ -7,6 +7,7 @@ from src.robots.sensor import MarineSensor
 from src.robots.motion import compute_next_position
 from src.environment.navigation import NavigationMap
 from src.visualization.episode_recorder import EpisodeRecorder
+from src.environment.exploration_map import ExplorationMap
 
 class MarineEnvironment:
 
@@ -36,6 +37,11 @@ class MarineEnvironment:
 
         # Lettura dei dati e controllo della costa
         self.loader = MarineNetCDFLoader(scenario)
+        self.exploration_map = ExplorationMap(
+            x=self.loader.x,
+            y=self.loader.y,
+            decay_seconds=600.0
+        )
         self.navigation = NavigationMap(self.loader)
 
         # Stato dell'episodio
@@ -84,6 +90,8 @@ class MarineEnvironment:
 
         if len(water_cells) == 0:
             raise RuntimeError("Nessuna cella marina.")
+
+        self.exploration_map.reset() # pulisce la mappa di esplorazione
 
         observations = []
 
@@ -149,6 +157,9 @@ class MarineEnvironment:
                     "Impossibile posizionare i robot."
                 )
 
+        # Inseriamo nella mappa condivisa
+        # le prime osservazioni dei tre robot
+        self._update_exploration_map(observations)
         # Inizia a registrare le posizioni iniziali se il registratore è attivo
         if self.recorder is not None:
             self.recorder.start(
@@ -220,7 +231,10 @@ class MarineEnvironment:
             for robot in self.robots
         ]
 
-        # 5. Controlliamo la soglia
+        # 5. Aggiorniamo la mappa condivisa con le nuove osservazioni
+        self._update_exploration_map(observations)
+
+        # 6. Controlliamo la soglia
         success = any(
             np.any(
                 obs.concentration[obs.valid_mask]
@@ -229,14 +243,14 @@ class MarineEnvironment:
             for obs in observations
         )
 
-        # 6. Ricompensa provvisoria della squadra
+        # 7. Ricompensa provvisoria della squadra
         reward = -0.01
         reward -= 5.0 * collision_count
 
         if success:
             reward += 100.0
 
-        # 7. Condizioni di fine episodio
+        # 8. Condizioni di fine episodio
         terminated = bool(success)
         truncated = (
             self.step_count >= self.max_steps
@@ -272,3 +286,30 @@ class MarineEnvironment:
     def close(self):
         """Chiude i file NetCDF aperti."""
         self.loader.close()
+
+    def _update_exploration_map(self, observations):
+        """
+        Aggiorna le mappe condivise utilizzando
+        le osservazioni dei tre robot.
+
+        Tutte le osservazioni sono effettuate
+        allo stesso tempo simulato.
+        """
+
+        for observation in observations:
+            self.exploration_map.update(
+                observation=observation,
+                time_seconds=self.time_seconds
+            )
+
+    def get_shared_maps(self):
+        """
+        Restituisce le 6 mappe condivise
+        che saranno elaborate dalla ResNet.
+
+        Shape: (6, 251, 301)
+        """
+
+        return self.exploration_map.get_maps(
+            self.robots
+        )

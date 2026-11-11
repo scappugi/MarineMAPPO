@@ -4,3 +4,7 @@ scripts/test_netcdf_loader.py
 scripts/test_sensor.py
 scripts/test_motion.py
 scripts/test_navigation.py
+scripts/visualize_environment.py
+scripts/test_environment.py
+scripts/test_environment2.py
+scripts/test_actor_maps.py
