@@ -30,7 +30,7 @@ class ExplorationMap:
         if decay_seconds <= 0:
             raise ValueError("decay_seconds deve essere positivo.")
 
-        self.dx = float(np.median(np.diff(self.x)))
+        self.dx = float(np.median(np.diff(self.x))) # sarà 10.0 se la griglia è 10 metri
         self.dy = float(np.median(np.diff(self.y)))
 
         if (
@@ -69,8 +69,7 @@ class ExplorationMap:
             self.shape, dtype=np.float32
         )
 
-        # Informazioni interne alla memoria.
-        # Non sono canali aggiuntivi per la ResNet.
+        # Informazioni interne alla memoria. Non sono canali aggiuntivi per la ResNet.
         self.ever_observed = np.zeros(
             self.shape, dtype=bool
         )
@@ -88,7 +87,7 @@ class ExplorationMap:
     def _cell_indices(self, x_values, y_values):
         """
         Converte coordinate fisiche nelle
-        corrispondenti celle della griglia.
+        corrispondenti celle della griglia (es: ix: 60030 -> ix: 3).
         """
 
         ix = np.rint(
@@ -182,6 +181,7 @@ class ExplorationMap:
         )
 
         # Contiamo soltanto celle mai osservate
+        # All' inizio dell'episodio, ever_observed è tutto False!
         new_cells = np.count_nonzero(
             ~self.ever_observed[iy, ix]
         )
@@ -198,7 +198,9 @@ class ExplorationMap:
         # La cella conserva il valore maggiore
         # tra il ricordo precedente (già decaduto)
         # e l'affidabilità della nuova misura.
-        ### PER ORA LO TOLGO
+
+        ### PER ORA LO TOLGO (Si tiene solo le ultime celle misurate)
+
         # np.maximum.at(
         #     self.heatmap,
         #     (iy, ix),

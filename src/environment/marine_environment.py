@@ -4,7 +4,6 @@ import numpy as np
 from src.dataset.netcdf_loader import MarineNetCDFLoader
 from src.robots.robot import MarineRobot
 from src.robots.sensor import MarineSensor
-from src.robots.motion import compute_next_position
 from src.environment.navigation import NavigationMap
 from src.visualization.episode_recorder import EpisodeRecorder
 from src.environment.exploration_map import ExplorationMap
@@ -160,6 +159,7 @@ class MarineEnvironment:
         # Inseriamo nella mappa condivisa
         # le prime osservazioni dei tre robot
         self._update_exploration_map(observations)
+
         # Inizia a registrare le posizioni iniziali se il registratore è attivo
         if self.recorder is not None:
             self.recorder.start(
@@ -195,7 +195,7 @@ class MarineEnvironment:
         # 1. Calcoliamo i movimenti proposti
         for robot, action in zip(self.robots, actions):
 
-            new_x, new_y = compute_next_position(
+            new_x, new_y = robot.compute_next_position(
                 x=robot.x,
                 y=robot.y,
                 action=int(action),
