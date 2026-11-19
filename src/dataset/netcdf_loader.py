@@ -361,33 +361,47 @@ class MarineNetCDFLoader:
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.close()
 
-# metodo per la visualizzazione grafica dell'intera mappa della concentrazione a un dato tempo simulato
-    def get_concentration_map(self, time_seconds):
-        """
-        Restituisce l'intera mappa della concentrazione
-        interpolata al tempo simulato richiesto.
-        """
+# # metodo per la visualizzazione grafica dell'intera mappa della concentrazione a un dato tempo simulato
+#     def get_concentration_map(self, time_seconds):
+#         """
+#         Restituisce l'intera mappa della concentrazione
+#         interpolata al tempo simulato richiesto.
+#         """
+#
+#         lower, upper, alpha = self._time_indices(
+#             time_seconds
+#         )
+#
+#         # Primo frame
+#         frame0 = self._load_frame(
+#             "concentration", lower
+#         )
+#
+#         # Se siamo esattamente su un frame
+#         if alpha == 0.0 or lower == upper:
+#             return frame0.copy()
+#
+#         # Frame successivo
+#         frame1 = self._load_frame(
+#             "concentration", upper
+#         )
+#
+#         # Interpolazione temporale
+#         return (
+#                 (1.0 - alpha) * frame0
+#                 + alpha * frame1
+#         ).astype(np.float32)
 
-        lower, upper, alpha = self._time_indices(
-            time_seconds
-        )
+    def get_map(self, kind, time_seconds):
+        """Restituisce l'intera mappa (251, 301) interpolata al tempo richiesto."""
+        lower, upper, alpha = self._time_indices(time_seconds)
+        frame0 = self._load_frame(kind, lower)
 
-        # Primo frame
-        frame0 = self._load_frame(
-            "concentration", lower
-        )
-
-        # Se siamo esattamente su un frame
         if alpha == 0.0 or lower == upper:
             return frame0.copy()
 
-        # Frame successivo
-        frame1 = self._load_frame(
-            "concentration", upper
-        )
+        frame1 = self._load_frame(kind, upper)
+        return ((1.0 - alpha) * frame0 + alpha * frame1).astype(np.float32)
 
-        # Interpolazione temporale
-        return (
-                (1.0 - alpha) * frame0
-                + alpha * frame1
-        ).astype(np.float32)
+    def get_concentration_map(self, time_seconds):
+        return self.get_map("concentration", time_seconds)

@@ -8,3 +8,4 @@ scripts/visualize_environment.py
 scripts/test_environment.py
 scripts/test_environment2.py
 scripts/test_actor_maps.py
+scripts/test_actor.py

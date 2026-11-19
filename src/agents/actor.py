@@ -84,10 +84,72 @@ def build_actor_observations(env, wind_u, wind_v):
 
     return actor_observations
 
+class SmallCNN(nn.Module):
+    """
+    Estrattore spaziale leggero per CPU.
+
+    Input:
+        (batch, 6, 251, 301)
+
+    Output:
+        (batch, 512)
+    """
+
+    def __init__(self):
+        super().__init__()
+
+        self.features = nn.Sequential(
+
+            # 6 -> 8 canali
+            nn.Conv2d(
+                in_channels=6,
+                out_channels=8,
+                kernel_size=5,
+                stride=2,
+                padding=2
+            ),
+            nn.ReLU(),
+
+            # 8 -> 16 canali
+            nn.Conv2d(
+                in_channels=8,
+                out_channels=16,
+                kernel_size=3,
+                stride=2,
+                padding=1
+            ),
+            nn.ReLU(),
+
+            # 16 -> 32 canali
+            nn.Conv2d(
+                in_channels=16,
+                out_channels=32,
+                kernel_size=3,
+                stride=2,
+                padding=1
+            ),
+            nn.ReLU(),
+
+            # Produciamo una griglia finale 4 x 4
+            nn.AdaptiveAvgPool2d((4, 4)),
+
+            # Da (32, 4, 4) a 512 valori
+            nn.Flatten()
+        )
+
+        self.output_dim = 32 * 4 * 4
+
+    def forward(self, maps):
+        return self.features(maps)
+
 
 class MarineActor(nn.Module):
     """
-    Actor di MarineMAPPO.
+    Actor condiviso di MarineMAPPO.
+
+    backbone:
+        "small_cnn" -> versione leggera per CPU
+        "resnet18"  -> versione con ResNet18
 
     Input:
         maps:    (batch, 6, 251, 301)
@@ -95,63 +157,64 @@ class MarineActor(nn.Module):
 
     Output:
         logits:  (batch, 9)
-
-    La stessa rete e gli stessi pesi sono
-    utilizzati da tutti e tre i robot.
     """
 
-    def __init__(self):
+    def __init__(self, backbone="small_cnn"):
         super().__init__()
 
-        # ----------------------------------
-        # 1. Estrattore spaziale: ResNet18
-        # ----------------------------------
+        self.backbone = backbone
 
-        self.resnet = resnet18(weights=None)
+        # ---------------------------------
+        # 1. Estrattore spaziale
+        # ---------------------------------
 
-        # Le ResNet standard ricevono 3 canali RGB.
-        # Noi abbiamo 6 mappe numeriche.
-        self.resnet.conv1 = nn.Conv2d(
-            in_channels=6,
-            out_channels=64,
-            kernel_size=7,
-            stride=2,
-            padding=3,
-            bias=False
-        )
+        if backbone == "small_cnn":
 
-        # ResNet18, prima del classificatore,
-        # produce un vettore di 512 caratteristiche.
-        feature_dim = self.resnet.fc.in_features
+            self.small_cnn = SmallCNN()
+            feature_dim = self.small_cnn.output_dim
 
-        # Rimuoviamo il classificatore ImageNet.
-        # La ResNet diventa un estrattore di feature.
-        self.resnet.fc = nn.Identity()
+        elif backbone == "resnet18":
 
-        # ----------------------------------
-        # 2. MLP decisionale
-        # ----------------------------------
+            self.resnet = resnet18(weights=None)
 
-        # 512 feature spaziali + 4 dati numerici.
-        mlp_input_dim = feature_dim + 4
+            # ResNet standard: 3 canali RGB.
+            # MarineMAPPO: 6 mappe numeriche.
+            self.resnet.conv1 = nn.Conv2d(
+                in_channels=6,
+                out_channels=64,
+                kernel_size=7,
+                stride=2,
+                padding=3,
+                bias=False
+            )
+
+            feature_dim = self.resnet.fc.in_features
+
+            # Eliminiamo il classificatore ImageNet.
+            self.resnet.fc = nn.Identity()
+
+        else:
+            raise ValueError(
+                f"Backbone non supportato: {backbone}"
+            )
+
+        # ---------------------------------
+        # 2. MLP finale
+        # ---------------------------------
 
         self.mlp = nn.Sequential(
-            nn.Linear(mlp_input_dim, 256),
+            nn.Linear(feature_dim + 4, 256),
             nn.ReLU(),
 
             nn.Linear(256, 128),
             nn.ReLU(),
 
-            # Una uscita per ciascuna delle 9 azioni.
             nn.Linear(128, 9)
         )
 
     def forward(self, maps, numeric):
         """
-        Calcola i logits delle 9 azioni.
-
-        Non sceglie ancora un'azione:
-        restituisce i valori prodotti dalla rete.
+        ResNet/CNN -> feature -> MLP -> logits.
         """
 
         if maps.ndim != 4 or maps.shape[1] != 6:
@@ -169,24 +232,25 @@ class MarineActor(nn.Module):
                 "Le dimensioni dei batch non coincidono."
             )
 
-        # 1. Elaboriamo le mappe.
-        spatial_features = self.resnet(maps)
+        # Estrazione delle feature spaziali
+        if self.backbone == "small_cnn":
+            features = self.small_cnn(maps)
+        else:
+            features = self.resnet(maps)
 
-        # 2. Aggiungiamo posizione e vento.
+        # Concatenazione delle feature con
+        # posizione del robot e vento
         combined = torch.cat(
-            [spatial_features, numeric],
+            (features, numeric),
             dim=1
         )
 
-        # 3. L'MLP produce 9 logits.
-        logits = self.mlp(combined)
-
-        return logits
+        # Nove logits delle azioni
+        return self.mlp(combined)
 
     def get_distribution(self, maps, numeric):
         """
-        Costruisce la distribuzione categoriale
-        delle 9 azioni, a partire dai logits.
+        Distribuzione delle nove azioni.
         """
 
         logits = self.forward(maps, numeric)
@@ -195,19 +259,8 @@ class MarineActor(nn.Module):
 
     def act(self, maps, numeric, deterministic=False):
         """
-        Sceglie un'azione per ogni elemento del batch.
-
-        Durante l'addestramento:
-            deterministic=False
-            Campiona dalla distribuzione.
-
-        Durante la valutazione:
-            deterministic=True
-            Sceglie l'azione più probabile.
-
-        Restituisce:
-            actions:   (batch,)
-            log_probs: (batch,)
+        Sceglie le azioni e restituisce
+        le relative log-probabilità.
         """
 
         with torch.no_grad():
@@ -217,29 +270,36 @@ class MarineActor(nn.Module):
             )
 
             if deterministic:
-                actions = distribution.probs.argmax(dim=-1)
+                actions = distribution.probs.argmax(
+                    dim=-1
+                )
             else:
                 actions = distribution.sample()
 
-            log_probs = distribution.log_prob(actions)
+            log_probs = distribution.log_prob(
+                actions
+            )
 
         return actions, log_probs
 
     def evaluate_actions(self, maps, numeric, actions):
         """
-        Valuta azioni già eseguite.
+        Utilizzato durante l'aggiornamento PPO.
 
-        Sarà utilizzato durante l'aggiornamento PPO:
-        serve per ottenere le nuove log-probabilità
-        e l'entropia della politica.
+        Qui NON usiamo torch.no_grad(),
+        perché servono i gradienti.
         """
 
         distribution = self.get_distribution(
             maps, numeric
         )
 
-        log_probs = distribution.log_prob(actions)
+        log_probs = distribution.log_prob(
+            actions
+        )
+
         entropy = distribution.entropy()
 
         return log_probs, entropy
+
 
